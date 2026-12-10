@@ -128,7 +128,7 @@ class EmailPopulator:
         attendees = self._read_csv(attendees_path)
 
         self._log(
-            f"  Loaded {len(entrylist)} entrylist records " f"and {len(attendees)} attendee records"
+            f"  Loaded {len(entrylist)} entrylist records and {len(attendees)} attendee records"
         )
 
         return entrylist, attendees
