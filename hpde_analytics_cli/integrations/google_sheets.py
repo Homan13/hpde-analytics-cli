@@ -123,7 +123,7 @@ class GoogleSheetsClient:
                 return i
 
         raise GoogleSheetsError(
-            f"Column not found: '{column_identifier}'. " f"Available headers: {headers}"
+            f"Column not found: '{column_identifier}'. Available headers: {headers}"
         )
 
     def batch_update_cells(
