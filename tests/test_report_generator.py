@@ -4,13 +4,16 @@ Tests for the report generator module.
 
 import csv
 import json
+import logging
 import os
 import tempfile
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 import pytest
 
 from hpde_analytics_cli.utils.report_generator import (
+    TT_COLUMNS,
+    TT_REPORT_TITLE,
     ReportGenerator,
     generate_report,
 )
@@ -339,7 +342,7 @@ class TestReportGenerator:
         assert "tt_report_" in report_path
         assert report_path.endswith(".xlsx")
 
-    @patch("hpde_analytics_cli.utils.report_generator.OPENPYXL_AVAILABLE", False)
+    @patch("hpde_analytics_cli.utils.excel_writer.OPENPYXL_AVAILABLE", False)
     def test_generate_tt_report_without_openpyxl(self, temp_export_dir):
         """Test that ImportError is raised when openpyxl not available."""
         generator = ReportGenerator(temp_export_dir)
@@ -348,6 +351,60 @@ class TestReportGenerator:
             generator.generate_tt_report()
 
         assert "openpyxl" in str(exc_info.value)
+
+    EXPECTED_ROWS = [
+        (
+            "John", "Doe", "john@example.com", "M001", "Sport 1", "Sport", "42",
+            "2020 Mazda MX-5", "Red", "Hoosier", "ACME Racing", "Sat/Sun", "2 Days",
+            "No", "No", "TT Only", "Confirmed",
+        ),
+        (
+            "Bob", "Jones", "bob@example.com", "M003", "Tuner 3", "Tuner", "7",
+            "2018 Honda Civic", "Blue", "BFGoodrich", "", "Saturday", "1 Day",
+            "Yes", "No", "TT + Instructor", "Pending",
+        ),
+        (
+            "Jane", "Smith", "jane@example.com", "M002", "Max 2", "Max", "99",
+            "2019 Porsche 911", "White", "Michelin", "", "Saturday", "1 Day",
+            "No", "Yes", "TT + AYCE", "Confirmed",
+        ),
+    ]  # fmt: skip
+
+    def test_build_tt_report_rows(self, temp_export_dir):
+        """The builder returns display-ready rows, sorted by last name."""
+        table = ReportGenerator(temp_export_dir).build_tt_report()
+
+        assert table.title == TT_REPORT_TITLE
+        assert table.columns == TT_COLUMNS
+        assert table.rows == self.EXPECTED_ROWS
+
+    @patch("hpde_analytics_cli.utils.excel_writer.OPENPYXL_AVAILABLE", False)
+    def test_build_tt_report_needs_no_openpyxl(self, temp_export_dir):
+        """Building the report involves no file format library."""
+        table = ReportGenerator(temp_export_dir).build_tt_report()
+
+        assert len(table.rows) == 3
+
+    def test_build_tt_report_writes_nothing(self, temp_export_dir):
+        before = set(os.listdir(temp_export_dir))
+
+        ReportGenerator(temp_export_dir).build_tt_report()
+
+        assert set(os.listdir(temp_export_dir)) == before
+
+    def test_generate_tt_report_writes_built_rows(self, temp_export_dir):
+        """The workbook holds exactly the rows the builder produced."""
+        from openpyxl import load_workbook
+
+        output_path = os.path.join(temp_export_dir, "test_report.xlsx")
+        ReportGenerator(temp_export_dir).generate_tt_report(output_path)
+
+        ws = load_workbook(output_path).active
+        values = list(ws.iter_rows(values_only=True))
+        assert values[0] == TT_COLUMNS
+        # openpyxl reads empty strings back as None
+        expected = [tuple(v if v != "" else None for v in row) for row in self.EXPECTED_ROWS]
+        assert values[1:] == expected
 
 
 class TestGenerateReport:
@@ -404,12 +461,12 @@ class TestGenerateReport:
 
         assert os.path.exists(report_path)
 
-    def test_generate_report_verbose(self, temp_export_dir, capsys):
+    def test_generate_report_verbose(self, temp_export_dir, caplog):
         """Test report generation with verbose output."""
+        caplog.set_level(logging.INFO, logger="hpde_analytics_cli")
         output_path = os.path.join(temp_export_dir, "output.xlsx")
 
         generate_report(temp_export_dir, output_path, verbose=True)
 
-        captured = capsys.readouterr()
-        assert "Generating" in captured.out
-        assert "Report generated" in captured.out
+        assert "Generating" in caplog.text
+        assert "Report generated" in caplog.text

@@ -2,22 +2,52 @@
 Report Generator Module
 
 Merges and processes event data into a consolidated Time Trials report.
+
+Building and writing are separate steps: :meth:`ReportGenerator.build_tt_report` turns an
+export folder into a :class:`ReportTable` (plain report rows, no file format involved), and
+a writer such as :func:`~hpde_analytics_cli.utils.excel_writer.write_excel` saves it.
+:meth:`ReportGenerator.generate_tt_report` does both, as the CLI always has.
 """
 
 import csv
 import json
+import logging
 import os
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Set, Tuple
 
-try:
-    from openpyxl import Workbook
-    from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
-    from openpyxl.utils import get_column_letter
+from hpde_analytics_cli.utils import excel_writer
+from hpde_analytics_cli.utils.report_table import ReportTable
 
-    OPENPYXL_AVAILABLE = True
-except ImportError:
-    OPENPYXL_AVAILABLE = False
+logger = logging.getLogger(__name__)
+
+TT_REPORT_TITLE = "Time Trials Report"
+
+#: Columns of the Time Trials report, in order.
+TT_COLUMNS: Tuple[str, ...] = (
+    "First Name",
+    "Last Name",
+    "Email",
+    "Member ID",
+    "Class",
+    "Class Group",
+    "Vehicle #",
+    "Vehicle",
+    "Color",
+    "Tire",
+    "Sponsor",
+    "Days (TT)",
+    "Day Count",
+    "Instructor",
+    "AYCE",
+    "Participation Type",
+    "Status",
+)
+
+#: Short categorical columns, designed for pivot tables.
+TT_CATEGORICAL_COLUMNS = frozenset(
+    {"Class Group", "Days (TT)", "Day Count", "Instructor", "AYCE", "Participation Type"}
+)
 
 
 class ReportGenerator:
@@ -166,10 +196,8 @@ class ReportGenerator:
             parts.append(driver["model"])
         return " ".join(parts)
 
-    def _write_driver_row(
-        self, ws, row_num: int, driver: Dict, thin_border, center_cols: List[int]
-    ) -> None:
-        """Write a single driver's data row to the worksheet."""
+    def _driver_row(self, driver: Dict) -> Tuple[Any, ...]:
+        """Turn one driver record into a report row, aligned with TT_COLUMNS."""
         # Format days and get count
         days_str, day_count = self._format_days_string(driver["days_tt"])
 
@@ -180,8 +208,7 @@ class ReportGenerator:
         participation_type = self._get_participation_type(driver["is_instructor"], is_ayce)
         vehicle = self._format_vehicle_string(driver)
 
-        # Build row data
-        row_data = [
+        return (
             driver["firstName"],
             driver["lastName"],
             driver["email"],
@@ -199,14 +226,7 @@ class ReportGenerator:
             "Yes" if is_ayce else "No",
             participation_type,
             driver["status"],
-        ]
-
-        # Write cells with formatting
-        for col, value in enumerate(row_data, 1):
-            cell = ws.cell(row=row_num, column=col, value=value)
-            cell.border = thin_border
-            if col in center_cols:
-                cell.alignment = Alignment(horizontal="center")
+        )
 
     def _build_tire_lookup(self) -> Dict[str, str]:
         """Build lookup dictionary for tire brands from assignments JSON."""
@@ -326,64 +346,6 @@ class ReportGenerator:
             if driver_key in tire_lookup:
                 driver["tireBrand"] = tire_lookup[driver_key]
 
-    def _create_workbook_with_headers(self) -> Tuple:
-        """Create Excel workbook with formatted headers."""
-        wb = Workbook()
-        ws = wb.active
-        ws.title = "Time Trials Report"
-
-        headers = [
-            "First Name",
-            "Last Name",
-            "Email",
-            "Member ID",
-            "Class",
-            "Class Group",
-            "Vehicle #",
-            "Vehicle",
-            "Color",
-            "Tire",
-            "Sponsor",
-            "Days (TT)",
-            "Day Count",
-            "Instructor",
-            "AYCE",
-            "Participation Type",
-            "Status",
-        ]
-
-        # Style settings
-        header_font = Font(bold=True, color="FFFFFF")
-        header_fill = PatternFill(start_color="4472C4", end_color="4472C4", fill_type="solid")
-        header_alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
-        thin_border = Border(
-            left=Side(style="thin"),
-            right=Side(style="thin"),
-            top=Side(style="thin"),
-            bottom=Side(style="thin"),
-        )
-
-        # Write headers
-        for col, header in enumerate(headers, 1):
-            cell = ws.cell(row=1, column=col, value=header)
-            cell.font = header_font
-            cell.fill = header_fill
-            cell.alignment = header_alignment
-            cell.border = thin_border
-
-        return wb, ws, headers, thin_border
-
-    def _auto_adjust_column_widths(self, ws, headers: List[str], num_rows: int) -> None:
-        """Auto-adjust column widths based on content."""
-        for col in range(1, len(headers) + 1):
-            max_length = len(headers[col - 1])
-            for row in range(2, num_rows + 2):
-                cell_value = ws.cell(row=row, column=col).value
-                if cell_value:
-                    max_length = max(max_length, len(str(cell_value)))
-            adjusted_width = min(max_length + 2, 50)
-            ws.column_dimensions[get_column_letter(col)].width = adjusted_width
-
     def _get_class_group(self, tt_class: str) -> str:
         """
         Determine class grouping for pivot table analysis.
@@ -410,24 +372,17 @@ class ReportGenerator:
             return "Unlimited"
         return "Other"
 
-    def generate_tt_report(self, output_path: Optional[str] = None) -> Tuple[str, int]:
+    def build_tt_report(self) -> ReportTable:
         """
-        Generate consolidated Time Trials report.
+        Build the consolidated Time Trials report from the export folder.
 
         Only includes drivers who participated in Time Trials.
         Tracks if they also instructed and/or did Advanced HPDE (AYCE).
-
-        Args:
-            output_path: Path for output file (default: same dir as input)
+        Rows are sorted by last name, then first name.
 
         Returns:
-            Tuple of (path to generated report file, number of drivers)
+            The report rows; nothing is written to disk.
         """
-        if not OPENPYXL_AVAILABLE:
-            raise ImportError(
-                "openpyxl is required for Excel export. Install with: pip install openpyxl"
-            )
-
         # Read and prepare data
         entrylist = self._read_csv(self.entrylist_file)
         attendees = self._read_csv(self.attendees_file)
@@ -445,30 +400,38 @@ class ReportGenerator:
         # Add attendee info and tire data
         self._enrich_drivers_with_metadata(tt_drivers, attendee_lookup, tire_lookup)
 
-        # Create Excel workbook with headers
-        wb, ws, headers, thin_border = self._create_workbook_with_headers()
-
-        # Sort drivers and write data rows
         sorted_drivers = sorted(
             tt_drivers.values(), key=lambda d: (d["lastName"].lower(), d["firstName"].lower())
         )
 
-        center_cols = [6, 12, 13, 14, 15, 16]
-        for row_num, driver in enumerate(sorted_drivers, 2):
-            self._write_driver_row(ws, row_num, driver, thin_border, center_cols)
+        return ReportTable(
+            title=TT_REPORT_TITLE,
+            columns=TT_COLUMNS,
+            rows=[self._driver_row(driver) for driver in sorted_drivers],
+            categorical_columns=TT_CATEGORICAL_COLUMNS,
+        )
 
-        # Format worksheet
-        self._auto_adjust_column_widths(ws, headers, len(sorted_drivers))
-        ws.freeze_panes = "A2"
+    def default_report_path(self) -> str:
+        """A timestamped .xlsx path inside the export folder."""
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        return os.path.join(self.export_dir, f"tt_report_{timestamp}.xlsx")
 
-        # Set output path
-        if output_path is None:
-            timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-            output_path = os.path.join(self.export_dir, f"tt_report_{timestamp}.xlsx")
+    def generate_tt_report(self, output_path: Optional[str] = None) -> Tuple[str, int]:
+        """
+        Build the Time Trials report and write it as an Excel workbook.
 
-        wb.save(output_path)
+        Args:
+            output_path: Path for output file (default: :meth:`default_report_path`)
 
-        return output_path, len(sorted_drivers)
+        Returns:
+            Tuple of (path to generated report file, number of drivers)
+
+        Raises:
+            ImportError: if openpyxl is not installed
+        """
+        table = self.build_tt_report()
+        report_path = excel_writer.write_excel(table, output_path or self.default_report_path())
+        return report_path, len(table.rows)
 
 
 def generate_report(
@@ -488,12 +451,12 @@ def generate_report(
     generator = ReportGenerator(export_dir)
 
     if verbose:
-        print("Generating Time Trials report...")
+        logger.info("Generating Time Trials report...")
 
     report_path, driver_count = generator.generate_tt_report(output_path)
 
     if verbose:
-        print(f"  [OK] Report generated: {report_path}")
-        print(f"       {driver_count} Time Trials drivers included")
+        logger.info(f"  [OK] Report generated: {report_path}")
+        logger.info(f"       {driver_count} Time Trials drivers included")
 
     return report_path

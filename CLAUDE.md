@@ -24,23 +24,22 @@ pytest tests/test_report_generator.py::TestReportGenerator::test_get_class_group
 pytest -k "driver_key" --no-cov                                        # by name, no coverage
 
 # The exact checks CI runs, in CI's order
-black --check --diff hpde_analytics_cli tests
-isort --check-only --diff hpde_analytics_cli tests
-flake8 hpde_analytics_cli tests --count --select=E9,F63,F7,F82 --show-source --statistics
+ruff format --check --diff hpde_analytics_cli tests
+ruff check hpde_analytics_cli tests
 mypy hpde_analytics_cli --ignore-missing-imports
-bandit -r hpde_analytics_cli -ll
 
 pre-commit run --all-files
 ```
 
-Which CI checks are hard gates: `black`, `isort`, the `E9,F63,F7,F82` flake8 pass, `mypy`,
-`bandit`, and `pytest` on Python 3.9-3.14. The second flake8 invocation runs `--exit-zero`
-and `safety check` ends in `|| true`, so both are advisory only — unused imports and known
-CVEs will not fail the build.
+Which CI checks are hard gates: `ruff format --check`, `ruff check`, `mypy`, and `pytest` on
+Python 3.9-3.14. `safety check` ends in `|| true`, so it is advisory only — known CVEs will not
+fail the build.
 
-`ci.yml` installs **unpinned** `black`, while `.pre-commit-config.yaml` pins `24.10.0`.
-A newer Black than your local one can turn CI red on formatting you never see. Run
-`black --check` against a current Black before pushing.
+Ruff replaces black, isort, flake8 and bandit. Its rules live in `pyproject.toml`: `E`/`W`/`F`
+(flake8), `I` (import sorting) and `S` (bandit's security rules). Ruff is pinned to the same
+version in three places, which must move together: the `dev` extra in `pyproject.toml`, the
+`ruff-pre-commit` rev in `.pre-commit-config.yaml`, and the `pip install` in `ci.yml`'s lint
+job. A version mismatch is how local and CI formatting drift apart.
 
 ## Running it
 
@@ -64,6 +63,39 @@ adding a flag, a handler, and a branch.
 
 `main()` constructs the OAuth handler *before* dispatching, so every command currently
 requires MSR credentials even when it never touches the network (see `CODE_REVIEW.md` #3).
+
+### Public library API: `core.py`
+
+`hpde_analytics_cli.core` is the stable surface the GUI imports: credential status and
+storage, `connect`/`sign_in`, `list_events`, `export_event`, `build_tt_report`,
+`create_tt_report`, plus the exception and data types they use. Treat its `__all__` as a
+public contract. Removing or changing a name there breaks the GUI and needs a `!`/`BREAKING
+CHANGE` commit. Everything else in the package can change freely. Keep `core.py` a thin
+composition of the modules below it; logic belongs in those modules, not here.
+
+`AuthenticationError` (in `auth/oauth.py`) means "sign in again": no saved tokens, or a 401
+from `validate_connection`. It subclasses `Exception`, so existing broad handlers still
+catch it.
+
+### Output: library modules log, only `main.py` prints
+
+Everything outside `main.py` is library code that the desktop GUI (hpde-analytics-gui) imports.
+It must never `print()`, call `sys.exit`, or prompt with `input()`:
+
+- Human-readable messages go to `logging.getLogger(__name__)`. The package installs a
+  `NullHandler`, so the library is silent unless the application attaches a handler.
+- `main.configure_logging()` attaches a plain `%(message)s` handler on stdout, so the CLI
+  shows exactly the text the modules used to print. Errors and warnings use
+  `logger.error`/`logger.warning` with the same text, so they print the same way.
+- Existing `verbose` parameters still gate progress messages; errors are logged regardless.
+- Long operations also take an optional `progress` callback (`progress.py`) that receives
+  `Progress(stage, message, fraction, data)` events. This is the structured channel a GUI
+  uses for progress bars; stage names are part of the public contract.
+- Interactive prompts and status printouts (`--configure`, `--credential-status`) live in
+  `main.py`; the library side exposes data instead (`CredentialManager.status()`).
+
+Tests that check messages use `caplog`; `conftest.py` resets the package logger after each
+test because `configure_logging` turns off propagation.
 
 ### MSR API conventions, implemented in `api/client.py`
 
@@ -120,10 +152,17 @@ both endpoints is unconfirmed.
 
 ### Report generation pipeline
 
-`generate_tt_report` runs a fixed sequence: skip worker-only entries → group remaining
-entries by driver key, accumulating per-day participation into sets → filter to drivers
-with `is_tt` → enrich from the attendee and tire lookups → sort by last name → write one
-styled worksheet.
+Building and writing are separate. `ReportGenerator.build_tt_report` runs a fixed
+sequence: skip worker-only entries → group remaining entries by driver key, accumulating
+per-day participation into sets → filter to drivers with `is_tt` → enrich from the attendee
+and tire lookups → sort by last name → turn each driver into a display-ready row. It returns
+a `ReportTable` (`utils/report_table.py`: title, columns, rows, categorical columns) and
+writes nothing. `utils/excel_writer.write_excel` turns a `ReportTable` into one styled
+worksheet. `generate_tt_report` does both, and is what the CLI calls.
+
+Keep that boundary: report logic and program vocabulary go in the builder, presentation goes
+in a writer. A new output (another format, a dashboarding service, the GUI) is a new writer
+that takes a `ReportTable`; it should not need to know anything about drivers or run groups.
 
 A driver appears in multiple entrylist rows (one per day, per run group). The grouping step
 is what collapses those into a single row with a `days_tt` set.
@@ -173,7 +212,7 @@ clean venv, from an unrelated working directory.
 
 ### Optional imports
 
-`openpyxl` (report generation) and `gspread` (Sheets) are imported in `try`/`except
+`openpyxl` (in `utils/excel_writer.py`) and `gspread` (Sheets) are imported in `try`/`except
 ImportError` blocks guarded by `OPENPYXL_AVAILABLE` / `GSPREAD_AVAILABLE` flags, even
 though both are hard dependencies in `pyproject.toml`. The tests exercise the unavailable
 branch, so keep the pattern when touching those modules.

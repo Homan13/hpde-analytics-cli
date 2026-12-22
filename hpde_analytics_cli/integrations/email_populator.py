@@ -6,8 +6,11 @@ and populates email addresses in the Google Sheet.
 """
 
 import csv
+import logging
 import os
 from typing import Any, Dict, List, Optional, Tuple
+
+logger = logging.getLogger(__name__)
 
 
 class NameMatcher:
@@ -93,9 +96,9 @@ class EmailPopulator:
         self.verbose = verbose
 
     def _log(self, message: str) -> None:
-        """Print message if verbose mode is on."""
+        """Log message at INFO if verbose mode is on."""
         if self.verbose:
-            print(message)
+            logger.info(message)
 
     def _read_csv(self, filepath: str) -> List[Dict]:
         """Read a CSV file into a list of dictionaries."""
@@ -128,7 +131,7 @@ class EmailPopulator:
         attendees = self._read_csv(attendees_path)
 
         self._log(
-            f"  Loaded {len(entrylist)} entrylist records " f"and {len(attendees)} attendee records"
+            f"  Loaded {len(entrylist)} entrylist records and {len(attendees)} attendee records"
         )
 
         return entrylist, attendees
@@ -153,8 +156,7 @@ class EmailPopulator:
         attendees = attendees_data.get("attendees", [])
 
         self._log(
-            f"  Fetched {len(entrylist)} entrylist records "
-            f"and {len(attendees)} attendee records"
+            f"  Fetched {len(entrylist)} entrylist records and {len(attendees)} attendee records"
         )
 
         return entrylist, attendees

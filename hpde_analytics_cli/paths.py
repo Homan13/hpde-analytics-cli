@@ -23,8 +23,8 @@ ENV_CONFIG_DIR = "HPDE_CONFIG_DIR"
 
 ENV_FILENAME = ".env"
 OUTPUT_DIRNAME = "output"
-TOKEN_FILENAME = "access_token.json"
-LEGACY_TOKEN_DIRNAME = "tokens"
+TOKEN_FILENAME = "access_token.json"  # noqa: S105 - filename
+LEGACY_TOKEN_DIRNAME = "tokens"  # noqa: S105 - directory name
 
 
 def config_dir() -> Path:

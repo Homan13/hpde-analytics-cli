@@ -8,9 +8,8 @@ Implements the three-legged OAuth flow:
 """
 
 import json
+import logging
 import os
-import socket
-import threading
 import webbrowser
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
@@ -20,9 +19,21 @@ from urllib.parse import parse_qs, urlparse
 from requests_oauthlib import OAuth1Session
 
 from hpde_analytics_cli import paths
+from hpde_analytics_cli.progress import ProgressCallback, emit
+
+logger = logging.getLogger(__name__)
 
 # Default callback port for local OAuth flow
 DEFAULT_CALLBACK_PORT = 8089
+
+
+class AuthenticationError(Exception):
+    """
+    The user needs to sign in (again): there are no saved tokens, or MSR rejected them.
+
+    Distinct from other failures so an application can respond by running the sign-in
+    flow rather than showing an error.
+    """
 
 
 class OAuthCallbackHandler(BaseHTTPRequestHandler):
@@ -38,7 +49,7 @@ class OAuthCallbackHandler(BaseHTTPRequestHandler):
         params = parse_qs(parsed.query)
 
         # Log callback received (without sensitive path details)
-        print("\n  [Callback] Received OAuth callback request")
+        logger.info("\n  [Callback] Received OAuth callback request")
 
         # Ignore non-callback requests (favicon, root path, etc.)
         if not parsed.path.startswith("/callback"):
@@ -57,7 +68,7 @@ class OAuthCallbackHandler(BaseHTTPRequestHandler):
             self.wfile.write(response.encode())
             return
 
-        print("  [Callback] OAuth parameters received")
+        logger.info("  [Callback] OAuth parameters received")
 
         # Extract OAuth parameters
         OAuthCallbackHandler.oauth_verifier = params.get("oauth_verifier", [None])[0]
@@ -78,8 +89,8 @@ class OAuthCallbackHandler(BaseHTTPRequestHandler):
             <head><title>Authorization Successful</title></head>
             <body style="font-family: Arial, sans-serif; text-align: center; padding: 50px;">
                 <h1 style="color: green;">Authorization Successful!</h1>
-                <p>You can close this window and return to the terminal.</p>
-                <p>Verification code received. The script will continue automatically.</p>
+                <p>You can close this window.</p>
+                <p>Verification code received. HPDE Analytics will continue automatically.</p>
             </body>
             </html>
             """
@@ -116,9 +127,9 @@ class OAuthCallbackHandler(BaseHTTPRequestHandler):
 class MSROAuth:
     """Handles OAuth 1.0a authentication with MotorsportsReg API."""
 
-    REQUEST_TOKEN_URL = "/rest/tokens/request"
+    REQUEST_TOKEN_URL = "/rest/tokens/request"  # noqa: S105 - URL path
     AUTHORIZE_URL = "/index.cfm/event/oauth"  # MSR-specific OAuth authorization page
-    ACCESS_TOKEN_URL = "/rest/tokens/access"
+    ACCESS_TOKEN_URL = "/rest/tokens/access"  # noqa: S105 - URL path
     ME_URL = "/rest/me.json"  # Use .json suffix for JSON response
 
     def __init__(
@@ -154,7 +165,7 @@ class MSROAuth:
             # caller managing its own state) must never have a stray file moved into it.
             migrated_from = paths.migrate_legacy_token(self.token_file)
             if migrated_from:
-                print(f"Moved access token from {migrated_from} to {self.token_file}")
+                logger.info(f"Moved access token from {migrated_from} to {self.token_file}")
         else:
             self.token_file = Path(token_file)
 
@@ -188,10 +199,10 @@ class MSROAuth:
                 self.organizations = data.get("organizations", [])
 
                 if self.access_token and self.access_token_secret:
-                    print(f"Loaded existing access tokens from {self.token_file}")
+                    logger.info(f"Loaded existing access tokens from {self.token_file}")
                     return True
         except (json.JSONDecodeError, IOError) as e:
-            print(f"Warning: Could not load tokens: {e}")
+            logger.warning(f"Warning: Could not load tokens: {e}")
 
         return False
 
@@ -213,7 +224,7 @@ class MSROAuth:
         # The file holds the access token and its secret; keep it off other accounts.
         paths.restrict_permissions(self.token_file)
 
-        print(f"Access tokens saved to {self.token_file}")
+        logger.info(f"Access tokens saved to {self.token_file}")
 
     def has_valid_tokens(self) -> bool:
         """Check if we have access tokens that might be valid."""
@@ -229,7 +240,7 @@ class MSROAuth:
         Raises:
             Exception: If request token retrieval fails
         """
-        print("\n[Step 1/3] Requesting temporary token...")
+        logger.info("\n[Step 1/3] Requesting temporary token...")
 
         oauth = OAuth1Session(
             self.consumer_key,
@@ -246,7 +257,7 @@ class MSROAuth:
         if not self.request_token:
             raise Exception("Failed to obtain request token")
 
-        print("  Request token obtained: [REDACTED]")
+        logger.info("  Request token obtained: [REDACTED]")
         return self.request_token, self.request_token_secret
 
     def get_authorization_url(self) -> str:
@@ -263,10 +274,10 @@ class MSROAuth:
         auth_base = "https://www.motorsportreg.com"
         auth_url = f"{auth_base}{self.AUTHORIZE_URL}?oauth_token={self.request_token}"
 
-        print("\n[Step 2/3] User authorization required")
-        print("-" * 60)
-        print("Opening authorization URL in browser...")
-        print("-" * 60)
+        logger.info("\n[Step 2/3] User authorization required")
+        logger.info("-" * 60)
+        logger.info("Opening authorization URL in browser...")
+        logger.info("-" * 60)
 
         return auth_url
 
@@ -283,7 +294,7 @@ class MSROAuth:
         Raises:
             Exception: If access token exchange fails
         """
-        print("\n[Step 3/3] Exchanging for access token...")
+        logger.info("\n[Step 3/3] Exchanging for access token...")
 
         oauth = OAuth1Session(
             self.consumer_key,
@@ -303,9 +314,9 @@ class MSROAuth:
         if not self.access_token:
             raise Exception("Failed to obtain access token")
 
-        print("  Access token obtained: [REDACTED]")
+        logger.info("  Access token obtained: [REDACTED]")
         if self.profile_id:
-            print(f"  Profile ID: {self.profile_id}")
+            logger.info(f"  Profile ID: {self.profile_id}")
 
         # Save tokens for future use
         self._save_tokens()
@@ -327,7 +338,7 @@ class MSROAuth:
             Exception: If no valid access tokens available
         """
         if not self.has_valid_tokens():
-            raise Exception("No valid access tokens. Please authenticate first.")
+            raise AuthenticationError("No valid access tokens. Please authenticate first.")
 
         session = OAuth1Session(
             self.consumer_key,
@@ -356,7 +367,7 @@ class MSROAuth:
         Raises:
             Exception: If validation fails
         """
-        print("\nValidating connection...")
+        logger.info("\nValidating connection...")
 
         session = self.get_oauth_session()
         url = f"{self.base_url}{self.ME_URL}"
@@ -369,7 +380,7 @@ class MSROAuth:
             self.access_token_secret = None
             if self.token_file.exists():
                 self.token_file.unlink()
-            raise Exception("Authentication failed - tokens are invalid or expired")
+            raise AuthenticationError("Authentication failed - tokens are invalid or expired")
 
         response.raise_for_status()
 
@@ -404,8 +415,8 @@ class MSROAuth:
 
     def _wait_for_callback(self, server: HTTPServer, max_requests: int = 10) -> str:
         """Wait for the OAuth callback and return the verifier."""
-        print(f"\nWaiting for authorization callback on port {self.callback_port}...")
-        print("(Press Ctrl+C to cancel)\n")
+        logger.info(f"\nWaiting for authorization callback on port {self.callback_port}...")
+        logger.info("(Press Ctrl+C to cancel)\n")
 
         # Handle multiple requests (browser may make favicon/other requests)
         for _ in range(max_requests):
@@ -420,12 +431,20 @@ class MSROAuth:
             "Please ensure you complete the authorization on motorsportreg.com"
         )
 
-    def run_auth_flow(self, auto_open_browser: bool = True) -> dict:
+    def run_auth_flow(
+        self, auto_open_browser: bool = True, progress: Optional[ProgressCallback] = None
+    ) -> dict:
         """
         Run the complete OAuth authentication flow interactively.
 
+        Blocks until the user authorizes in the browser, the callback server gives up
+        (``server.timeout`` per request), or an error is raised.
+
         Args:
             auto_open_browser: Automatically open authorization URL in browser
+            progress: Optional callback for step-by-step progress. The ``"authorize"`` step
+                carries the authorization URL in ``data["url"]``, so a caller can show it
+                as a link if the browser does not open.
 
         Returns:
             User profile data from /rest/me
@@ -433,60 +452,74 @@ class MSROAuth:
         Raises:
             Exception: If any step of the auth flow fails
         """
-        print("=" * 60)
-        print("MotorsportsReg OAuth 1.0a Authentication")
-        print("=" * 60)
+        logger.info("=" * 60)
+        logger.info("MotorsportsReg OAuth 1.0a Authentication")
+        logger.info("=" * 60)
 
         # Check for existing valid tokens
         if self.has_valid_tokens():
-            print("\nFound existing access tokens. Validating...")
+            logger.info("\nFound existing access tokens. Validating...")
+            emit(progress, "validate", "Checking saved sign-in", 0.1)
             try:
                 profile = self.validate_connection()
-                print("\n[OK] Connection validated successfully!")
+                logger.info("\n[OK] Connection validated successfully!")
+                emit(progress, "signed_in", "Signed in", 1.0)
                 return profile
             except Exception as e:
-                print(f"\nExisting tokens invalid: {e}")
-                print("Starting fresh authentication flow...")
+                logger.info(f"\nExisting tokens invalid: {e}")
+                logger.info("Starting fresh authentication flow...")
 
         # Start callback server before requesting token
         server = self._start_callback_server()
 
         try:
             # Step 1: Get request token
+            emit(progress, "request_token", "Contacting MotorsportReg", 0.2)
             self.get_request_token()
 
             # Step 2: Get authorization URL
             auth_url = self.get_authorization_url()
 
-            # Always print the URL so the user can copy/paste it if needed
-            # lgtm[py/clear-text-logging-sensitive-data]
-            print(f"\nAuthorization URL:\n\n  {auth_url}\n")
+            # The URL carries the request token, so it is never logged (an application's
+            # log file outlives the sign-in). It goes only to the progress callback, which
+            # shows it to the user: the CLI prints it, the GUI offers it as a link. Users
+            # need it whenever the browser cannot be opened for them (e.g. WSL2).
+            emit(
+                progress,
+                "authorize",
+                "Waiting for you to approve access in your browser",
+                0.4,
+                url=auth_url,
+            )
 
             # Open browser automatically if requested
             if auto_open_browser:
-                print("Attempting to open browser automatically...")
+                logger.info("Attempting to open browser automatically...")
                 try:
                     webbrowser.open(auth_url)
-                    print("  Browser opened. If nothing appeared, copy the URL above.")
+                    logger.info("  Browser opened. If nothing appeared, copy the URL above.")
                 except Exception as e:
-                    print(f"  Could not open browser automatically: {e}")
-                    print("  Copy the URL above and open it in your browser manually.")
+                    logger.info(f"  Could not open browser automatically: {e}")
+                    logger.info("  Copy the URL above and open it in your browser manually.")
             else:
-                print("Copy the URL above and open it in your browser.")
+                logger.info("Copy the URL above and open it in your browser.")
 
             # Step 3: Wait for callback with verifier
             verifier = self._wait_for_callback(server)
-            print("\n  Received verifier: [REDACTED]")
+            logger.info("\n  Received verifier: [REDACTED]")
 
             # Step 4: Exchange for access token
+            emit(progress, "access_token", "Finishing sign-in", 0.8)
             self.get_access_token(verifier)
 
             # Validate the new tokens
+            emit(progress, "validate", "Checking the new sign-in", 0.9)
             profile = self.validate_connection()
+            emit(progress, "signed_in", "Signed in", 1.0)
 
-            print("\n" + "=" * 60)
-            print("[OK] Authentication successful!")
-            print("=" * 60)
+            logger.info("\n" + "=" * 60)
+            logger.info("[OK] Authentication successful!")
+            logger.info("=" * 60)
 
             return profile
 
@@ -494,7 +527,7 @@ class MSROAuth:
             server.server_close()
 
 
-def create_oauth_from_env() -> MSROAuth:
+def create_oauth_from_env(callback_port: Optional[int] = None) -> MSROAuth:
     """
     Create an MSROAuth instance using credentials from keyring or environment.
 
@@ -506,6 +539,9 @@ def create_oauth_from_env() -> MSROAuth:
         MSR_BASE_URL: API base URL (optional)
         MSR_CALLBACK_URL: OAuth callback URL (optional, defaults to localhost)
         MSR_CALLBACK_PORT: Port for callback server (optional, default 8089)
+
+    Args:
+        callback_port: Callback server port; overrides MSR_CALLBACK_PORT when given
 
     Returns:
         Configured MSROAuth instance
@@ -528,7 +564,8 @@ def create_oauth_from_env() -> MSROAuth:
 
     base_url = os.getenv("MSR_BASE_URL", "https://api.motorsportreg.com")
     callback_url = os.getenv("MSR_CALLBACK_URL")  # None = use localhost default
-    callback_port = int(os.getenv("MSR_CALLBACK_PORT", str(DEFAULT_CALLBACK_PORT)))
+    if callback_port is None:
+        callback_port = int(os.getenv("MSR_CALLBACK_PORT", str(DEFAULT_CALLBACK_PORT)))
 
     return MSROAuth(
         consumer_key=consumer_key,

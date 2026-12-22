@@ -4,12 +4,15 @@ MotorsportsReg API client module.
 Provides a high-level interface for accessing MotorsportsReg API endpoints.
 """
 
+import logging
 import time
 from typing import Any, Dict, Optional
 
 from requests_oauthlib import OAuth1Session
 
 from hpde_analytics_cli.auth.oauth import MSROAuth
+
+logger = logging.getLogger(__name__)
 
 # Error message constants
 ERR_EVENT_ID_REQUIRED = "Event ID is required"
@@ -323,12 +326,12 @@ class MSRClient:
 
     def _fetch_user_profile(self, results: Dict[str, Any]) -> None:
         """Fetch and store user profile data."""
-        print("  Fetching /rest/me...")
+        logger.info("  Fetching /rest/me...")
         try:
             results["me"] = self.get_me()
-            print("    [OK] User profile retrieved")
+            logger.info("    [OK] User profile retrieved")
         except APIError as e:
-            print(f"    [ERROR] {e}")
+            logger.error(f"    [ERROR] {e}")
             results["me"] = {"error": str(e)}
 
     def _fetch_organization_calendar(
@@ -343,19 +346,19 @@ class MSRClient:
         if not self.organization_id:
             return event_id
 
-        print(f"  Fetching organization calendar (org: {self.organization_id})...")
+        logger.info(f"  Fetching organization calendar (org: {self.organization_id})...")
         try:
             results["calendar"] = self.get_organization_calendar()
-            print("    [OK] Calendar retrieved")
+            logger.info("    [OK] Calendar retrieved")
 
             # Get first event ID if not provided
             if not event_id:
                 events = results["calendar"].get("events", [])
                 if events:
                     event_id = events[0].get("id")
-                    print(f"    Using first event from calendar: {event_id}")
+                    logger.info(f"    Using first event from calendar: {event_id}")
         except APIError as e:
-            print(f"    [ERROR] {e}")
+            logger.error(f"    [ERROR] {e}")
             results["calendar"] = {"error": str(e)}
 
         return event_id
@@ -364,12 +367,12 @@ class MSRClient:
         self, results: Dict[str, Any], key: str, method, description: str, event_id: str
     ) -> None:
         """Fetch data from a single event endpoint."""
-        print(f"  Fetching {description} (event: {event_id})...")
+        logger.info(f"  Fetching {description} (event: {event_id})...")
         try:
             results[key] = method(event_id)
-            print(f"    [OK] {description} retrieved")
+            logger.info(f"    [OK] {description} retrieved")
         except APIError as e:
-            print(f"    [ERROR] {e}")
+            logger.error(f"    [ERROR] {e}")
             results[key] = {"error": str(e)}
 
     def get_all_endpoint_data(self, event_id: Optional[str] = None) -> Dict[str, Any]:
@@ -402,8 +405,10 @@ class MSRClient:
             for key, method, description in event_endpoints:
                 self._fetch_event_endpoint(results, key, method, description, event_id)
         else:
-            print("  [SKIP] No event ID available - skipping event-specific endpoints")
-            print("         Use --event-id to specify an event, or ensure calendar has events")
+            logger.info("  [SKIP] No event ID available - skipping event-specific endpoints")
+            logger.info(
+                "         Use --event-id to specify an event, or ensure calendar has events"
+            )
 
         return results
 

@@ -8,7 +8,10 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from hpde_analytics_cli import paths
+from hpde_analytics_cli.auth.credentials import CredentialStatus
 from hpde_analytics_cli.main import (
+    configure_credentials_interactive,
+    configure_logging,
     create_parser,
     handle_credential_commands,
     handle_populate_emails,
@@ -151,11 +154,11 @@ class TestCreateParser:
 class TestHandleCredentialCommands:
     """Tests for handle_credential_commands function."""
 
+    @patch("hpde_analytics_cli.main.configure_credentials_interactive", return_value=True)
     @patch("hpde_analytics_cli.main.CredentialManager")
-    def test_configure_success(self, mock_manager_class):
+    def test_configure_success(self, mock_manager_class, mock_configure):
         """Test --configure command success."""
         mock_manager = MagicMock()
-        mock_manager.configure_interactive.return_value = True
         mock_manager_class.return_value = mock_manager
 
         args = MagicMock()
@@ -166,14 +169,13 @@ class TestHandleCredentialCommands:
             handle_credential_commands(args)
 
         assert exc_info.value.code == 0
-        mock_manager.configure_interactive.assert_called_once()
+        mock_configure.assert_called_once_with(mock_manager)
 
+    @patch("hpde_analytics_cli.main.configure_credentials_interactive", return_value=False)
     @patch("hpde_analytics_cli.main.CredentialManager")
-    def test_configure_failure(self, mock_manager_class):
+    def test_configure_failure(self, mock_manager_class, mock_configure):
         """Test --configure command failure."""
-        mock_manager = MagicMock()
-        mock_manager.configure_interactive.return_value = False
-        mock_manager_class.return_value = mock_manager
+        mock_manager_class.return_value = MagicMock()
 
         args = MagicMock()
         args.configure = True
@@ -185,9 +187,12 @@ class TestHandleCredentialCommands:
         assert exc_info.value.code == 1
 
     @patch("hpde_analytics_cli.main.CredentialManager")
-    def test_credential_status(self, mock_manager_class):
+    def test_credential_status(self, mock_manager_class, capsys):
         """Test --credential-status command."""
         mock_manager = MagicMock()
+        mock_manager.status.return_value = CredentialStatus(
+            keyring_available=True, in_keyring=False, in_environment=True
+        )
         mock_manager_class.return_value = mock_manager
 
         args = MagicMock()
@@ -198,7 +203,9 @@ class TestHandleCredentialCommands:
             handle_credential_commands(args)
 
         assert exc_info.value.code == 0
-        mock_manager.show_status.assert_called_once()
+        out = capsys.readouterr().out
+        assert "Credentials in environment: Yes" in out
+        assert "[Active] Using credentials from environment variables" in out
 
     def test_no_credential_command(self):
         """Test when no credential command is given."""
@@ -209,6 +216,69 @@ class TestHandleCredentialCommands:
         result = handle_credential_commands(args)
 
         assert result is False
+
+
+class TestConfigureCredentialsInteractive:
+    """Tests for the --configure prompt flow."""
+
+    def test_no_keyring(self, capsys):
+        manager = MagicMock()
+        manager.keyring_available.return_value = False
+
+        assert configure_credentials_interactive(manager) is False
+        assert "MSR_CONSUMER_KEY=" in capsys.readouterr().out
+        manager.store_credentials.assert_not_called()
+
+    @patch("hpde_analytics_cli.main.getpass.getpass", return_value=" secret ")
+    @patch("builtins.input", return_value=" key ")
+    def test_stores_stripped_values(self, _input, _getpass):
+        manager = MagicMock()
+        manager.keyring_available.return_value = True
+        manager.has_stored_credentials.return_value = False
+        manager.store_credentials.return_value = True
+
+        assert configure_credentials_interactive(manager) is True
+        manager.store_credentials.assert_called_once_with("key", "secret")
+
+    @patch("builtins.input", return_value="n")
+    def test_declining_replacement_keeps_existing(self, _input):
+        manager = MagicMock()
+        manager.keyring_available.return_value = True
+        manager.has_stored_credentials.return_value = True
+
+        assert configure_credentials_interactive(manager) is False
+        manager.store_credentials.assert_not_called()
+
+    @patch("builtins.input", return_value="")
+    def test_empty_key_rejected(self, _input):
+        manager = MagicMock()
+        manager.keyring_available.return_value = True
+        manager.has_stored_credentials.return_value = False
+
+        assert configure_credentials_interactive(manager) is False
+        manager.store_credentials.assert_not_called()
+
+
+class TestConfigureLogging:
+    """The CLI shows library log messages on stdout as plain lines."""
+
+    def test_library_messages_reach_stdout(self, capsys):
+        import logging
+
+        configure_logging()
+        logging.getLogger("hpde_analytics_cli.utils.data_export").info("  [OK] hello")
+
+        assert capsys.readouterr().out == "  [OK] hello\n"
+
+    def test_idempotent(self):
+        import logging
+
+        configure_logging()
+        configure_logging(verbose=True)
+
+        package_logger = logging.getLogger("hpde_analytics_cli")
+        assert len(package_logger.handlers) == 2  # NullHandler + one stdout handler
+        assert package_logger.level == logging.DEBUG
 
 
 class TestLoadEnvironment:

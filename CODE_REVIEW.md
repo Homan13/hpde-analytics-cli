@@ -357,7 +357,7 @@ consumer and both changelogs contain documentation and CI changes only.
 
 ### 24. Mixed line endings across the repository
 
-- [ ] Open — low priority, deliberately deferred
+- [x] **Fixed 2026-12-22**: `* text=auto eol=lf` added to `.gitattributes` and the repo renormalized in its own commit
 
 Twenty-five tracked files use CRLF while the rest use LF, with no `.gitattributes` to
 normalize them: all five workflow YAMLs, `.pre-commit-config.yaml`, `.github/dependabot.yml`,
@@ -410,7 +410,10 @@ so the `|| true` reads as intentional.
 
 ### 15. The `lgtm[...]` suppression comment is likely a no-op
 
-- [ ] Open
+- [x] **Fixed 2026-12-22**: the URL is no longer logged at all. The library passes it only
+  in the `authorize` progress event; the CLI prints it from there (`main.show_authorization_url`),
+  and the comment is gone. CodeQL may still flag that print, which is intended: dismiss it as
+  "won't fix", since users need the URL when no browser can be opened.
 
 **Location:** `auth/oauth.py:452`
 
