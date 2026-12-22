@@ -27,6 +27,15 @@ logger = logging.getLogger(__name__)
 DEFAULT_CALLBACK_PORT = 8089
 
 
+class AuthenticationError(Exception):
+    """
+    The user needs to sign in (again): there are no saved tokens, or MSR rejected them.
+
+    Distinct from other failures so an application can respond by running the sign-in
+    flow rather than showing an error.
+    """
+
+
 class OAuthCallbackHandler(BaseHTTPRequestHandler):
     """HTTP request handler that captures OAuth callback parameters."""
 
@@ -329,7 +338,7 @@ class MSROAuth:
             Exception: If no valid access tokens available
         """
         if not self.has_valid_tokens():
-            raise Exception("No valid access tokens. Please authenticate first.")
+            raise AuthenticationError("No valid access tokens. Please authenticate first.")
 
         session = OAuth1Session(
             self.consumer_key,
@@ -371,7 +380,7 @@ class MSROAuth:
             self.access_token_secret = None
             if self.token_file.exists():
                 self.token_file.unlink()
-            raise Exception("Authentication failed - tokens are invalid or expired")
+            raise AuthenticationError("Authentication failed - tokens are invalid or expired")
 
         response.raise_for_status()
 
@@ -517,7 +526,7 @@ class MSROAuth:
             server.server_close()
 
 
-def create_oauth_from_env() -> MSROAuth:
+def create_oauth_from_env(callback_port: Optional[int] = None) -> MSROAuth:
     """
     Create an MSROAuth instance using credentials from keyring or environment.
 
@@ -529,6 +538,9 @@ def create_oauth_from_env() -> MSROAuth:
         MSR_BASE_URL: API base URL (optional)
         MSR_CALLBACK_URL: OAuth callback URL (optional, defaults to localhost)
         MSR_CALLBACK_PORT: Port for callback server (optional, default 8089)
+
+    Args:
+        callback_port: Callback server port; overrides MSR_CALLBACK_PORT when given
 
     Returns:
         Configured MSROAuth instance
@@ -551,7 +563,8 @@ def create_oauth_from_env() -> MSROAuth:
 
     base_url = os.getenv("MSR_BASE_URL", "https://api.motorsportreg.com")
     callback_url = os.getenv("MSR_CALLBACK_URL")  # None = use localhost default
-    callback_port = int(os.getenv("MSR_CALLBACK_PORT", str(DEFAULT_CALLBACK_PORT)))
+    if callback_port is None:
+        callback_port = int(os.getenv("MSR_CALLBACK_PORT", str(DEFAULT_CALLBACK_PORT)))
 
     return MSROAuth(
         consumer_key=consumer_key,

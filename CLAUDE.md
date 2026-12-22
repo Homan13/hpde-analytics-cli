@@ -64,6 +64,19 @@ adding a flag, a handler, and a branch.
 `main()` constructs the OAuth handler *before* dispatching, so every command currently
 requires MSR credentials even when it never touches the network (see `CODE_REVIEW.md` #3).
 
+### Public library API: `core.py`
+
+`hpde_analytics_cli.core` is the stable surface the GUI imports: credential status and
+storage, `connect`/`sign_in`, `list_events`, `export_event`, `build_tt_report`,
+`create_tt_report`, plus the exception and data types they use. Treat its `__all__` as a
+public contract. Removing or changing a name there breaks the GUI and needs a `!`/`BREAKING
+CHANGE` commit. Everything else in the package can change freely. Keep `core.py` a thin
+composition of the modules below it; logic belongs in those modules, not here.
+
+`AuthenticationError` (in `auth/oauth.py`) means "sign in again": no saved tokens, or a 401
+from `validate_connection`. It subclasses `Exception`, so existing broad handlers still
+catch it.
+
 ### Output: library modules log, only `main.py` prints
 
 Everything outside `main.py` is library code that the desktop GUI (hpde-analytics-gui) imports.

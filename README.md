@@ -161,6 +161,8 @@ hpde-analytics-cli/
 ├── hpde_analytics_cli/
 │   ├── __init__.py
 │   ├── main.py                   # CLI entry point
+│   ├── core.py                   # Public library API (see "Using as a library")
+│   ├── progress.py               # Progress events for long operations
 │   ├── paths.py                  # Config, token and output path resolution
 │   ├── auth/
 │   │   ├── __init__.py
@@ -173,7 +175,9 @@ hpde-analytics-cli/
 │       ├── __init__.py
 │       ├── data_export.py        # Data export to JSON/CSV
 │       ├── field_discovery.py    # API field enumeration
-│       └── report_generator.py   # Excel report generation
+│       ├── report_generator.py   # Builds report rows from an export
+│       ├── report_table.py       # ReportTable: report rows, independent of format
+│       └── excel_writer.py       # Writes a ReportTable as an Excel workbook
 ├── output/                       # Export and report output (not in version control)
 └── tests/                        # Unit tests
 ```
@@ -231,6 +235,31 @@ HPDE_TT_1_2025_20260110_123456/
 └── export_summary.json
 ```
 
+## Using as a library
+
+The package can also be used without the command line, which is how the
+[HPDE Analytics desktop app](https://github.com/Homan13/hpde-analytics-gui) works.
+`hpde_analytics_cli.core` is the supported API; other modules may change between releases.
+
+```python
+from hpde_analytics_cli import core
+
+oauth = core.connect()                      # uses credentials saved by --configure
+if not oauth.has_valid_tokens():
+    core.sign_in(oauth)                     # browser sign-in, shared with the CLI
+
+events = core.list_events(oauth, ORG_ID)
+export = core.export_event(oauth, EVENT_ID, "output", ORG_ID, name="HPDE_TT_1_2025")
+report = core.create_tt_report(export.export_dir)
+
+table = core.build_tt_report(export.export_dir)   # the report rows, no file written
+```
+
+The library never prints. It logs under the `hpde_analytics_cli` logger (silent until you
+attach a handler), and `sign_in`, `export_event` and `create_tt_report` accept a `progress`
+callback that receives `Progress(stage, message, fraction, data)` events. See the
+docstrings in `core.py` for the errors each call raises.
+
 ## Running the tests
 
 ```bash
@@ -239,6 +268,10 @@ pip install -e ".[dev]"
 
 # Run tests with coverage
 pytest
+
+# Lint and format (the same checks CI runs)
+ruff format --check hpde_analytics_cli tests
+ruff check hpde_analytics_cli tests
 ```
 
 ## Deployment
