@@ -50,11 +50,9 @@ dependencies = [
 dev = [
     "pytest>=7.0.0",
     "pytest-cov>=4.0.0",
-    "black>=23.0.0",
-    "flake8>=6.0.0",
+    # Pinned: keep in step with .pre-commit-config.yaml and the CI lint job.
+    "ruff==0.17.8",
     "mypy>=1.0.0",
-    "isort>=5.12.0",
-    "bandit>=1.7.0",
     "safety>=2.3.0",
     "pre-commit>=3.5.0",
 ]
@@ -72,9 +70,21 @@ hpde-analytics-cli = "hpde_analytics_cli.main:main"
 where = ["."]
 include = ["hpde_analytics_cli*"]
 
-[tool.black]
+[tool.ruff]
 line-length = 100
-target-version = ["py39", "py310", "py311", "py312", "py313"]
+target-version = "py39"
+extend-exclude = ["build"]
+
+[tool.ruff.lint]
+# E/W/F: what flake8 checked. I: import sorting (was isort). S: security rules (was bandit).
+select = ["E", "W", "F", "I", "S"]
+
+[tool.ruff.lint.per-file-ignores]
+# Tests assert freely and use throwaway credentials and temp paths.
+"tests/**" = ["S101", "S105", "S106", "S108"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["hpde_analytics_cli"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -88,13 +98,3 @@ warn_unused_configs = true
 ignore_missing_imports = true
 check_untyped_defs = false
 no_implicit_optional = false
-
-[tool.isort]
-profile = "black"
-line_length = 100
-known_first_party = ["hpde_analytics_cli"]
-skip = ["venv", ".venv", "build", "dist"]
-
-[tool.bandit]
-exclude_dirs = ["tests", "venv"]
-skips = ["B101"]  # Skip assert warnings in tests

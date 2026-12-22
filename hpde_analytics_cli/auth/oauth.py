@@ -9,8 +9,6 @@ Implements the three-legged OAuth flow:
 
 import json
 import os
-import socket
-import threading
 import webbrowser
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
@@ -116,9 +114,9 @@ class OAuthCallbackHandler(BaseHTTPRequestHandler):
 class MSROAuth:
     """Handles OAuth 1.0a authentication with MotorsportsReg API."""
 
-    REQUEST_TOKEN_URL = "/rest/tokens/request"
+    REQUEST_TOKEN_URL = "/rest/tokens/request"  # noqa: S105 - URL path
     AUTHORIZE_URL = "/index.cfm/event/oauth"  # MSR-specific OAuth authorization page
-    ACCESS_TOKEN_URL = "/rest/tokens/access"
+    ACCESS_TOKEN_URL = "/rest/tokens/access"  # noqa: S105 - URL path
     ME_URL = "/rest/me.json"  # Use .json suffix for JSON response
 
     def __init__(

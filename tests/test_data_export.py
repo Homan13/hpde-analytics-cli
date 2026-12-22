@@ -6,7 +6,7 @@ import csv
 import json
 import os
 import tempfile
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -240,7 +240,7 @@ class TestDataExporterExportAllData:
         """Test that export_all_data creates proper directory structure."""
         exporter = DataExporter(output_dir=temp_dir)
 
-        exported_files = exporter.export_all_data(mock_client, "event-123")
+        exporter.export_all_data(mock_client, "event-123")
 
         # Check that export directory was created
         export_dirs = [d for d in os.listdir(temp_dir) if d.startswith("export_")]
@@ -307,7 +307,7 @@ class TestDataExporterExportAllData:
         mock_client.get_me.side_effect = APIError("API Error")
 
         exporter = DataExporter(output_dir=temp_dir)
-        exported_files = exporter.export_all_data(mock_client, "event-123", verbose=True)
+        exporter.export_all_data(mock_client, "event-123", verbose=True)
 
         captured = capsys.readouterr()
         assert "[ERROR]" in captured.out

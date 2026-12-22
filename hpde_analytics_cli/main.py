@@ -327,7 +327,9 @@ def create_parser() -> argparse.ArgumentParser:
     """Create and configure the argument parser."""
     parser = argparse.ArgumentParser(
         prog="hpde-analytics-cli",
-        description="HPDE Analytics - MotorsportsReg API integration for HPDE and Time Trials programs",
+        description=(
+            "HPDE Analytics - MotorsportsReg API integration for HPDE and Time Trials programs"
+        ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 Examples:

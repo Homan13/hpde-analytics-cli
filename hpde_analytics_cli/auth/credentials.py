@@ -14,7 +14,7 @@ APP_NAME = "hpde-analytics-cli"
 
 # Credential keys
 KEY_CONSUMER_KEY = "msr_consumer_key"
-KEY_CONSUMER_SECRET = "msr_consumer_secret"
+KEY_CONSUMER_SECRET = "msr_consumer_secret"  # noqa: S105 - keyring entry name, not a secret
 
 # Try to import keyring, but don't fail if unavailable
 try:

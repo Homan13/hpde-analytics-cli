@@ -24,23 +24,22 @@ pytest tests/test_report_generator.py::TestReportGenerator::test_get_class_group
 pytest -k "driver_key" --no-cov                                        # by name, no coverage
 
 # The exact checks CI runs, in CI's order
-black --check --diff hpde_analytics_cli tests
-isort --check-only --diff hpde_analytics_cli tests
-flake8 hpde_analytics_cli tests --count --select=E9,F63,F7,F82 --show-source --statistics
+ruff format --check --diff hpde_analytics_cli tests
+ruff check hpde_analytics_cli tests
 mypy hpde_analytics_cli --ignore-missing-imports
-bandit -r hpde_analytics_cli -ll
 
 pre-commit run --all-files
 ```
 
-Which CI checks are hard gates: `black`, `isort`, the `E9,F63,F7,F82` flake8 pass, `mypy`,
-`bandit`, and `pytest` on Python 3.9-3.14. The second flake8 invocation runs `--exit-zero`
-and `safety check` ends in `|| true`, so both are advisory only — unused imports and known
-CVEs will not fail the build.
+Which CI checks are hard gates: `ruff format --check`, `ruff check`, `mypy`, and `pytest` on
+Python 3.9-3.14. `safety check` ends in `|| true`, so it is advisory only — known CVEs will not
+fail the build.
 
-`ci.yml` installs **unpinned** `black`, while `.pre-commit-config.yaml` pins `24.10.0`.
-A newer Black than your local one can turn CI red on formatting you never see. Run
-`black --check` against a current Black before pushing.
+Ruff replaces black, isort, flake8 and bandit. Its rules live in `pyproject.toml`: `E`/`W`/`F`
+(flake8), `I` (import sorting) and `S` (bandit's security rules). Ruff is pinned to the same
+version in three places, which must move together: the `dev` extra in `pyproject.toml`, the
+`ruff-pre-commit` rev in `.pre-commit-config.yaml`, and the `pip install` in `ci.yml`'s lint
+job. A version mismatch is how local and CI formatting drift apart.
 
 ## Running it
 

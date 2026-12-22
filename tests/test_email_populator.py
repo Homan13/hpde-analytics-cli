@@ -248,9 +248,7 @@ class TestEmailPopulator:
 
         mock_sheets_client = MagicMock()
         mock_sheets_client.open_sheet.return_value = mock_worksheet
-        mock_sheets_client.find_column_index.side_effect = lambda ws, col: (
-            2 if col == "name" else 3
-        )
+        mock_sheets_client.find_column_index.side_effect = lambda ws, col: 2 if col == "name" else 3
 
         populator = EmailPopulator()
         results = populator.populate_emails(
@@ -282,9 +280,7 @@ class TestEmailPopulator:
 
         mock_sheets_client = MagicMock()
         mock_sheets_client.open_sheet.return_value = mock_worksheet
-        mock_sheets_client.find_column_index.side_effect = lambda ws, col: (
-            1 if col == "name" else 2
-        )
+        mock_sheets_client.find_column_index.side_effect = lambda ws, col: 1 if col == "name" else 2
 
         populator = EmailPopulator()
         results = populator.populate_emails(
@@ -313,9 +309,7 @@ class TestEmailPopulator:
 
         mock_sheets_client = MagicMock()
         mock_sheets_client.open_sheet.return_value = mock_worksheet
-        mock_sheets_client.find_column_index.side_effect = lambda ws, col: (
-            1 if col == "name" else 2
-        )
+        mock_sheets_client.find_column_index.side_effect = lambda ws, col: 1 if col == "name" else 2
 
         populator = EmailPopulator()
         results = populator.populate_emails(
@@ -343,9 +337,7 @@ class TestEmailPopulator:
 
         mock_sheets_client = MagicMock()
         mock_sheets_client.open_sheet.return_value = mock_worksheet
-        mock_sheets_client.find_column_index.side_effect = lambda ws, col: (
-            1 if col == "name" else 2
-        )
+        mock_sheets_client.find_column_index.side_effect = lambda ws, col: 1 if col == "name" else 2
 
         populator = EmailPopulator()
         results = populator.populate_emails(
@@ -370,9 +362,7 @@ class TestEmailPopulator:
 
         mock_sheets_client = MagicMock()
         mock_sheets_client.open_sheet.return_value = mock_worksheet
-        mock_sheets_client.find_column_index.side_effect = lambda ws, col: (
-            1 if col == "name" else 2
-        )
+        mock_sheets_client.find_column_index.side_effect = lambda ws, col: 1 if col == "name" else 2
 
         populator = EmailPopulator()
         results = populator.populate_emails(
