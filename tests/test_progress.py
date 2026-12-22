@@ -97,7 +97,7 @@ class TestCliShowsAuthorizationUrl:
     def test_prints_url_for_authorize_step(self, capsys):
         show_authorization_url(Progress("authorize", "Approve", 0.4, {"url": "https://x.test"}))
 
-        assert "https://x.test" in capsys.readouterr().out
+        assert capsys.readouterr().out == "\nAuthorization URL:\n\n  https://x.test\n\n"
 
     def test_ignores_other_steps(self, capsys):
         show_authorization_url(Progress("validate", "Checking", 0.9))
