@@ -410,7 +410,10 @@ so the `|| true` reads as intentional.
 
 ### 15. The `lgtm[...]` suppression comment is likely a no-op
 
-- [ ] Open
+- [x] **Fixed 2026-12-22**: the URL is no longer logged at all. The library passes it only
+  in the `authorize` progress event; the CLI prints it from there (`main.show_authorization_url`),
+  and the comment is gone. CodeQL may still flag that print, which is intended: dismiss it as
+  "won't fix", since users need the URL when no browser can be opened.
 
 **Location:** `auth/oauth.py:452`
 

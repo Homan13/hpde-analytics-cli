@@ -22,6 +22,7 @@ from hpde_analytics_cli.auth.credentials import CredentialManager, CredentialSta
 from hpde_analytics_cli.auth.oauth import MSROAuth, create_oauth_from_env
 from hpde_analytics_cli.integrations.email_populator import EmailPopulator, NameMatcher
 from hpde_analytics_cli.integrations.google_sheets import GoogleSheetsClient
+from hpde_analytics_cli.progress import Progress
 from hpde_analytics_cli.utils.data_export import DataExporter
 from hpde_analytics_cli.utils.field_discovery import run_field_discovery
 from hpde_analytics_cli.utils.report_generator import generate_report
@@ -96,9 +97,15 @@ def print_profile(profile: Dict[str, Any]) -> None:
     print("-" * 40)
 
 
+def show_authorization_url(event: Progress) -> None:
+    """Print the sign-in URL so it can be copied if the browser does not open."""
+    if event.stage == "authorize" and "url" in event.data:
+        print(f"\nAuthorization URL:\n\n  {event.data['url']}\n")
+
+
 def run_authentication(oauth: MSROAuth, verbose: bool = False) -> Dict[str, Any]:
     """Run the authentication flow and return profile data."""
-    profile = oauth.run_auth_flow()
+    profile = oauth.run_auth_flow(progress=show_authorization_url)
 
     if verbose:
         print("\nFull profile response:")

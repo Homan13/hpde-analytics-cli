@@ -480,9 +480,10 @@ class MSROAuth:
             # Step 2: Get authorization URL
             auth_url = self.get_authorization_url()
 
-            # Always print the URL so the user can copy/paste it if needed
-            # lgtm[py/clear-text-logging-sensitive-data]
-            logger.info(f"\nAuthorization URL:\n\n  {auth_url}\n")
+            # The URL carries the request token, so it is never logged (an application's
+            # log file outlives the sign-in). It goes only to the progress callback, which
+            # shows it to the user: the CLI prints it, the GUI offers it as a link. Users
+            # need it whenever the browser cannot be opened for them (e.g. WSL2).
             emit(
                 progress,
                 "authorize",
