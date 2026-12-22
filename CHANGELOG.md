@@ -1,5 +1,18 @@
 # Changelog
 
+## [6.1.0](https://github.com/Homan13/hpde-analytics-cli/compare/v6.0.10...v6.1.0) (2026-12-22)
+
+
+### Features
+
+* add hpde_analytics_cli.core, a public library API ([84e5bda](https://github.com/Homan13/hpde-analytics-cli/commit/84e5bda04f75a04d33aa760380f7219aaf12ca90)), closes [#89](https://github.com/Homan13/hpde-analytics-cli/issues/89)
+* library-ready core for the HPDE Analytics GUI, and move linting to Ruff ([b5e8436](https://github.com/Homan13/hpde-analytics-cli/commit/b5e843655c620077bac02c9fd0b6d9aaf25d66f4))
+
+
+### Bug Fixes
+
+* keep the sign-in URL out of logs ([69b4cc3](https://github.com/Homan13/hpde-analytics-cli/commit/69b4cc3e89063632dd723be7c58d56bb379335b1)), closes [#89](https://github.com/Homan13/hpde-analytics-cli/issues/89)
+
 ## [6.0.10](https://github.com/Homan13/hpde-analytics-cli/compare/v6.0.9...v6.0.10) (2026-11-06)
 
 
