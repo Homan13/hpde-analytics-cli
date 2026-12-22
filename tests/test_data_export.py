@@ -4,6 +4,7 @@ Tests for the data export module.
 
 import csv
 import json
+import logging
 import os
 import tempfile
 from unittest.mock import MagicMock
@@ -290,17 +291,54 @@ class TestDataExporterExportAllData:
         assert "raw_attendees" in exported_files
         assert "raw_assignments" in exported_files
 
-    def test_export_all_data_verbose_output(self, temp_dir, mock_client, capsys):
+    def test_export_all_data_verbose_output(self, temp_dir, mock_client, caplog):
         """Test verbose output during export."""
+        caplog.set_level(logging.INFO, logger="hpde_analytics_cli")
         exporter = DataExporter(output_dir=temp_dir)
 
         exporter.export_all_data(mock_client, "event-123", verbose=True)
 
-        captured = capsys.readouterr()
-        assert "Exporting" in captured.out
-        assert "[OK]" in captured.out
+        assert "Exporting" in caplog.text
+        assert "[OK]" in caplog.text
 
-    def test_export_all_data_handles_api_errors(self, temp_dir, mock_client, capsys):
+    def test_export_all_data_quiet_without_verbose(self, temp_dir, mock_client, caplog):
+        """Progress messages are only logged when verbose is set."""
+        caplog.set_level(logging.DEBUG, logger="hpde_analytics_cli")
+        exporter = DataExporter(output_dir=temp_dir)
+
+        exporter.export_all_data(mock_client, "event-123", verbose=False)
+
+        assert "Exporting" not in caplog.text
+
+    def test_export_all_data_reports_progress(self, temp_dir, mock_client):
+        """Each endpoint and the final save report progress, ending at 1.0."""
+        events = []
+        exporter = DataExporter(output_dir=temp_dir)
+
+        exporter.export_all_data(mock_client, "event-123", progress=events.append)
+
+        assert all(e.stage == "export" for e in events)
+        fractions = [e.fraction for e in events]
+        assert fractions == sorted(fractions)
+        assert fractions[0] == 0.0
+        assert fractions[-1] == 1.0
+        assert any("entry list" in e.message for e in events)
+
+    def test_export_failure_does_not_report_completion(self, temp_dir, mock_client):
+        """A failed export raises instead of reporting 1.0."""
+        from hpde_analytics_cli.api.client import APIError
+
+        mock_client.get_event_entrylist.side_effect = APIError("down")
+        events = []
+        exporter = DataExporter(output_dir=temp_dir)
+
+        with pytest.raises(ExportError):
+            exporter.export_all_data(mock_client, "event-123", progress=events.append)
+
+        assert events
+        assert events[-1].fraction != 1.0
+
+    def test_export_all_data_handles_api_errors(self, temp_dir, mock_client, caplog):
         """Test that API errors are handled gracefully."""
         from hpde_analytics_cli.api.client import APIError
 
@@ -309,8 +347,7 @@ class TestDataExporterExportAllData:
         exporter = DataExporter(output_dir=temp_dir)
         exporter.export_all_data(mock_client, "event-123", verbose=True)
 
-        captured = capsys.readouterr()
-        assert "[ERROR]" in captured.out
+        assert "[ERROR]" in caplog.text
 
     def test_export_all_data_summary_content(self, temp_dir, mock_client):
         """Test that summary file contains expected information."""
@@ -392,7 +429,7 @@ class TestDataExporterExportAllData:
         assert summary["missing_required_endpoints"] == []
         assert exporter.failures == {}
 
-    def test_endpoint_errors_print_without_verbose(self, temp_dir, mock_client, capsys):
+    def test_endpoint_errors_logged_without_verbose(self, temp_dir, mock_client, caplog):
         """An endpoint that did not export is not a progress message."""
         from hpde_analytics_cli.api.client import APIError
 
@@ -401,5 +438,5 @@ class TestDataExporterExportAllData:
 
         exporter.export_all_data(mock_client, "event-123", verbose=False)
 
-        captured = capsys.readouterr()
-        assert "[ERROR] raw_assignments: no assignments" in captured.out
+        assert "[ERROR] raw_assignments: no assignments" in caplog.text
+        assert any(r.levelno == logging.ERROR for r in caplog.records)

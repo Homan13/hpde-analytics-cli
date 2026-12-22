@@ -6,9 +6,14 @@ Exports raw API data to various formats for review.
 
 import csv
 import json
+import logging
 import os
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Set
+
+from hpde_analytics_cli.progress import ProgressCallback, emit
+
+logger = logging.getLogger(__name__)
 
 #: Endpoints the report cannot be generated without. ``report_generator`` reads
 #: entrylist.csv and attendees.csv by hardcoded filename, so an export missing either
@@ -16,6 +21,17 @@ from typing import Any, Dict, List, Optional, Set
 #: this set deliberately: ``_build_tire_lookup`` checks for the file and degrades to a
 #: blank tire brand, so a failure there costs one column rather than the whole report.
 REQUIRED_ENDPOINTS = ("raw_entrylist", "raw_attendees")
+
+#: Human-readable names for the endpoints, in fetch order, for progress messages.
+_ENDPOINT_LABELS = {
+    "raw_profile": "your profile",
+    "raw_calendar": "the organization calendar",
+    "raw_entrylist": "the entry list",
+    "raw_attendees": "attendees",
+    "raw_assignments": "assignments",
+}
+#: Progress steps: one per endpoint, then the filtered copies and summary.
+_EXPORT_STEPS = len(_ENDPOINT_LABELS) + 1
 
 
 class ExportError(Exception):
@@ -38,6 +54,8 @@ class DataExporter:
         self.custom_name = name
         #: endpoint name -> error text, for endpoints that failed during this export
         self.failures: Dict[str, str] = {}
+        #: Progress callback for the export in flight; set by export_all_data.
+        self._progress: Optional[ProgressCallback] = None
 
     def _ensure_dir(self, path: str) -> None:
         """Ensure directory exists."""
@@ -141,9 +159,9 @@ class DataExporter:
             items: Optional list of items for count display
         """
         if items:
-            print(f"    [OK] {json_filepath} ({len(items)} items)")
+            logger.info(f"    [OK] {json_filepath} ({len(items)} items)")
         else:
-            print(f"    [OK] {json_filepath}")
+            logger.info(f"    [OK] {json_filepath}")
 
     def _export_csv_if_needed(
         self,
@@ -196,7 +214,16 @@ class DataExporter:
             The fetched data, or None if error occurred
         """
         if verbose:
-            print(f"  Exporting {endpoint_name}...")
+            logger.info(f"  Exporting {endpoint_name}...")
+
+        if endpoint_name in _ENDPOINT_LABELS:
+            step = list(_ENDPOINT_LABELS).index(endpoint_name)
+            emit(
+                self._progress,
+                "export",
+                f"Downloading {_ENDPOINT_LABELS[endpoint_name]}",
+                step / _EXPORT_STEPS,
+            )
 
         try:
             data = fetch_func()
@@ -221,7 +248,7 @@ class DataExporter:
             # this endpoint was required. Printed unconditionally: an endpoint that did
             # not export is not a progress message.
             self.failures[endpoint_name] = str(e)
-            print(f"    [ERROR] {endpoint_name}: {e}")
+            logger.error(f"    [ERROR] {endpoint_name}: {e}")
             return None
 
     def _fetch_raw_data(
@@ -306,7 +333,7 @@ class DataExporter:
             return
 
         if verbose:
-            print(f"  Exporting {export_key}...")
+            logger.info(f"  Exporting {export_key}...")
 
         exported_files[export_key] = self.export_json(
             raw_data[raw_key], base_filename, include_timestamp=False
@@ -319,13 +346,13 @@ class DataExporter:
                     items, base_filename, include_timestamp=False
                 )
                 if verbose:
-                    print(f"    [OK] {exported_files[export_key]} ({len(items)} items)")
+                    logger.info(f"    [OK] {exported_files[export_key]} ({len(items)} items)")
             else:
                 if verbose:
-                    print(f"    [OK] {exported_files[export_key]}")
+                    logger.info(f"    [OK] {exported_files[export_key]}")
         else:
             if verbose:
-                print(f"    [OK] {exported_files[export_key]}")
+                logger.info(f"    [OK] {exported_files[export_key]}")
 
     def _export_filtered_data(
         self, raw_data: Dict[str, Any], exported_files: Dict[str, str], verbose: bool
@@ -344,7 +371,13 @@ class DataExporter:
                 raw_data, raw_key, export_key, base_filename, list_key, exported_files, verbose
             )
 
-    def export_all_data(self, client, event_id: str, verbose: bool = False) -> Dict[str, str]:
+    def export_all_data(
+        self,
+        client,
+        event_id: str,
+        verbose: bool = False,
+        progress: Optional[ProgressCallback] = None,
+    ) -> Dict[str, str]:
         """
         Export all available data for an event.
 
@@ -355,12 +388,19 @@ class DataExporter:
         Args:
             client: MSRClient instance
             event_id: Event ID to export data for
-            verbose: Print progress messages
+            verbose: Log progress messages at INFO (errors are logged regardless)
+            progress: Optional callback, called with stage ``"export"`` as each step starts
 
         Returns:
-            Dictionary mapping endpoint names to exported file paths
+            Dictionary mapping endpoint names to exported file paths. The export folder
+            itself is ``exported_files["summary"]``'s parent directory.
+
+        Raises:
+            ExportError: if an endpoint the report requires failed. The folder and its
+                ``export_summary.json`` are still written, recording why.
         """
         exported_files: Dict[str, str] = {}
+        self._progress = progress
 
         # Setup directories
         if self.custom_name:
@@ -377,19 +417,20 @@ class DataExporter:
         try:
             # Phase 1: Fetch and export raw data
             if verbose:
-                print("\n  --- Exporting Full Raw Data (raw_data/) ---")
+                logger.info("\n  --- Exporting Full Raw Data (raw_data/) ---")
             self.output_dir = raw_data_subdir
             raw_data = self._fetch_raw_data(client, event_id, exported_files, verbose)
 
             # Phase 2: Export filtered data
+            emit(progress, "export", "Saving the export", (_EXPORT_STEPS - 1) / _EXPORT_STEPS)
             if verbose:
-                print("\n  --- Exporting Filtered Data (Time Trials) ---")
+                logger.info("\n  --- Exporting Filtered Data (Time Trials) ---")
             self.output_dir = export_subdir
             self._export_filtered_data(raw_data, exported_files, verbose)
 
             # Create summary file
             if verbose:
-                print("  Creating export summary...")
+                logger.info("  Creating export summary...")
             missing_required = sorted(set(REQUIRED_ENDPOINTS) & self.failures.keys())
             summary = {
                 "export_timestamp": self.export_timestamp,
@@ -405,10 +446,11 @@ class DataExporter:
                 summary, "export_summary", include_timestamp=False
             )
             if verbose:
-                print(f"    [OK] {exported_files['summary']}")
+                logger.info(f"    [OK] {exported_files['summary']}")
 
         finally:
             self.output_dir = original_output_dir
+            self._progress = None
 
         # The summary is written first, so a failed export still leaves a record on disk
         # explaining why. Raising here is what stops "Export Complete" from being printed
@@ -421,4 +463,5 @@ class DataExporter:
                 + exported_files["summary"]
             )
 
+        emit(progress, "export", "Export complete", 1.0)
         return exported_files

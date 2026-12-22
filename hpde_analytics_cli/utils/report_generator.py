@@ -6,6 +6,7 @@ Merges and processes event data into a consolidated Time Trials report.
 
 import csv
 import json
+import logging
 import os
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Set, Tuple
@@ -18,6 +19,8 @@ try:
     OPENPYXL_AVAILABLE = True
 except ImportError:
     OPENPYXL_AVAILABLE = False
+
+logger = logging.getLogger(__name__)
 
 
 class ReportGenerator:
@@ -488,12 +491,12 @@ def generate_report(
     generator = ReportGenerator(export_dir)
 
     if verbose:
-        print("Generating Time Trials report...")
+        logger.info("Generating Time Trials report...")
 
     report_path, driver_count = generator.generate_tt_report(output_path)
 
     if verbose:
-        print(f"  [OK] Report generated: {report_path}")
-        print(f"       {driver_count} Time Trials drivers included")
+        logger.info(f"  [OK] Report generated: {report_path}")
+        logger.info(f"       {driver_count} Time Trials drivers included")
 
     return report_path

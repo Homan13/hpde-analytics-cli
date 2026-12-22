@@ -6,10 +6,13 @@ detect data types, and generate a comprehensive field inventory.
 """
 
 import json
+import logging
 import re
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional
+
+logger = logging.getLogger(__name__)
 
 
 class FieldInfo:
@@ -266,39 +269,42 @@ class FieldDiscovery:
             by_type[field.field_type].append(path)
         return by_type
 
-    def print_summary(self) -> None:
-        """Print a formatted summary of discovered fields."""
-        print("\n" + "=" * 60)
-        print("Field Discovery Summary")
-        print("=" * 60)
+    def format_summary(self) -> str:
+        """Return a formatted, multi-line summary of discovered fields."""
+        lines: List[str] = []
+        lines.append("\n" + "=" * 60)
+        lines.append("Field Discovery Summary")
+        lines.append("=" * 60)
 
-        print(f"\nTotal unique fields discovered: {len(self.fields)}")
-        print(f"Endpoints analyzed: {len(self.endpoint_fields)}")
+        lines.append(f"\nTotal unique fields discovered: {len(self.fields)}")
+        lines.append(f"Endpoints analyzed: {len(self.endpoint_fields)}")
 
         # Fields by type
         by_type = self.get_fields_by_type()
-        print("\nFields by type:")
+        lines.append("\nFields by type:")
         for field_type, paths in sorted(by_type.items()):
-            print(f"  {field_type}: {len(paths)}")
+            lines.append(f"  {field_type}: {len(paths)}")
 
         # Fields per endpoint
-        print("\nFields per endpoint:")
+        lines.append("\nFields per endpoint:")
         for endpoint, paths in sorted(self.endpoint_fields.items()):
-            print(f"  {endpoint}: {len(paths)} fields")
+            lines.append(f"  {endpoint}: {len(paths)} fields")
 
-        print("\n" + "-" * 60)
-        print("Detailed Field List")
-        print("-" * 60)
+        lines.append("\n" + "-" * 60)
+        lines.append("Detailed Field List")
+        lines.append("-" * 60)
 
         for endpoint, paths in sorted(self.endpoint_fields.items()):
-            print(f"\n[{endpoint}]")
+            lines.append(f"\n[{endpoint}]")
             for path in sorted(paths)[:20]:  # Show first 20 per endpoint
                 field = self.fields.get(path)
                 if field:
                     nullable = " (nullable)" if field.nullable else ""
-                    print(f"  {path}: {field.field_type}{nullable}")
+                    lines.append(f"  {path}: {field.field_type}{nullable}")
             if len(paths) > 20:
-                print(f"  ... and {len(paths) - 20} more fields")
+                lines.append(f"  ... and {len(paths) - 20} more fields")
+
+        return "\n".join(lines)
 
 
 def save_inventory(inventory: dict, output_path: str) -> None:
@@ -315,7 +321,7 @@ def save_inventory(inventory: dict, output_path: str) -> None:
     with open(path, "w") as f:
         json.dump(inventory, f, indent=2, default=str)
 
-    print(f"\nField inventory saved to: {path}")
+    logger.info(f"\nField inventory saved to: {path}")
 
 
 def run_field_discovery(
@@ -334,15 +340,14 @@ def run_field_discovery(
     """
     discovery = FieldDiscovery()
 
-    print("\nAnalyzing API responses...")
+    logger.info("\nAnalyzing API responses...")
     results = discovery.analyze_all_responses(api_data)
 
     for endpoint, count in results.items():
         status = "[OK]" if count > 0 else "[SKIP]"
-        print(f"  {status} {endpoint}: {count} new fields")
+        logger.info(f"  {status} {endpoint}: {count} new fields")
 
-    # Print summary
-    discovery.print_summary()
+    logger.info(discovery.format_summary())
 
     # Get inventory
     inventory = discovery.get_inventory()

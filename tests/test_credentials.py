@@ -164,14 +164,50 @@ class TestCredentialManager:
         assert mock_keyring.set_password.call_count == 2
 
     @patch("hpde_analytics_cli.auth.credentials.KEYRING_AVAILABLE", False)
-    def test_store_credentials_keyring_not_available(self, capsys):
+    def test_store_credentials_keyring_not_available(self, caplog):
         """Test storing credentials when keyring not available."""
         manager = CredentialManager()
         result = manager.store_credentials("key", "secret")
 
         assert result is False
-        captured = capsys.readouterr()
-        assert "keyring not available" in captured.out.lower()
+        assert "keyring not available" in caplog.text.lower()
+
+    @patch("hpde_analytics_cli.auth.credentials.KEYRING_AVAILABLE", False)
+    def test_status_environment_only(self):
+        """status() reports environment credentials when there is no keyring."""
+        os.environ["MSR_CONSUMER_KEY"] = "env_key"
+        os.environ["MSR_CONSUMER_SECRET"] = "env_secret"
+
+        status = CredentialManager().status()
+
+        assert status.keyring_available is False
+        assert status.in_keyring is False
+        assert status.in_environment is True
+        assert status.active_source == "environment"
+
+    @patch("hpde_analytics_cli.auth.credentials.KEYRING_AVAILABLE", True)
+    @patch("hpde_analytics_cli.auth.credentials.keyring")
+    def test_status_keyring_wins(self, mock_keyring):
+        """Keyring credentials are the active source even when env vars are also set."""
+        mock_keyring.get_password.side_effect = lambda app, key: {
+            KEY_CONSUMER_KEY: "kr_key",
+            KEY_CONSUMER_SECRET: "kr_secret",
+        }.get(key)
+        os.environ["MSR_CONSUMER_KEY"] = "env_key"
+        os.environ["MSR_CONSUMER_SECRET"] = "env_secret"
+
+        status = CredentialManager().status()
+
+        assert status.in_keyring is True
+        assert status.active_source == "keyring"
+
+    @patch("hpde_analytics_cli.auth.credentials.KEYRING_AVAILABLE", False)
+    def test_status_nothing_configured(self):
+        """status() has no active source when nothing is configured."""
+        os.environ.pop("MSR_CONSUMER_KEY", None)
+        os.environ.pop("MSR_CONSUMER_SECRET", None)
+
+        assert CredentialManager().status().active_source is None
 
     @patch("hpde_analytics_cli.auth.credentials.KEYRING_AVAILABLE", True)
     @patch("hpde_analytics_cli.auth.credentials.keyring")

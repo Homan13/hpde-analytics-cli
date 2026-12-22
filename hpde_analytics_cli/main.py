@@ -5,7 +5,9 @@ Entry point for the application.
 """
 
 import argparse
+import getpass
 import json
+import logging
 import os
 import sys
 from datetime import datetime
@@ -16,7 +18,7 @@ from dotenv import load_dotenv
 
 from hpde_analytics_cli import __version__, paths
 from hpde_analytics_cli.api.client import create_client_from_oauth
-from hpde_analytics_cli.auth.credentials import CredentialManager
+from hpde_analytics_cli.auth.credentials import CredentialManager, CredentialStatus
 from hpde_analytics_cli.auth.oauth import MSROAuth, create_oauth_from_env
 from hpde_analytics_cli.integrations.email_populator import EmailPopulator, NameMatcher
 from hpde_analytics_cli.integrations.google_sheets import GoogleSheetsClient
@@ -25,6 +27,44 @@ from hpde_analytics_cli.utils.field_discovery import run_field_discovery
 from hpde_analytics_cli.utils.report_generator import generate_report
 
 ERR_NO_VALID_TOKENS = "Error: No valid tokens found. Run with --auth first."
+
+
+class _CurrentStdoutHandler(logging.StreamHandler):
+    """
+    Write log records to whatever ``sys.stdout`` is at the time of each record.
+
+    A plain StreamHandler binds the stream once. Resolving it per record keeps output
+    going to the right place when stdout is swapped later, as pytest's capsys does.
+    """
+
+    def __init__(self) -> None:
+        super().__init__(sys.stdout)
+
+    @property  # type: ignore[override]
+    def stream(self):
+        return sys.stdout
+
+    @stream.setter
+    def stream(self, value) -> None:
+        pass
+
+
+def configure_logging(verbose: bool = False) -> None:
+    """
+    Print the package's log messages to stdout, as plain lines.
+
+    The library modules log instead of printing; this makes the CLI show the same text
+    they used to print. Idempotent, so calling main() repeatedly (as tests do) does not
+    stack handlers.
+    """
+    package_logger = logging.getLogger("hpde_analytics_cli")
+    package_logger.setLevel(logging.DEBUG if verbose else logging.INFO)
+    if not any(isinstance(h, _CurrentStdoutHandler) for h in package_logger.handlers):
+        handler = _CurrentStdoutHandler()
+        handler.setFormatter(logging.Formatter("%(message)s"))
+        package_logger.addHandler(handler)
+    # The CLI is the application here: don't also hand records to any root handler.
+    package_logger.propagate = False
 
 
 def print_profile(profile: Dict[str, Any]) -> None:
@@ -308,16 +348,91 @@ def load_environment(verbose: bool = False) -> None:
             print(f"Loaded environment from {env_path}")
 
 
+def configure_credentials_interactive(manager: CredentialManager) -> bool:
+    """
+    Interactively configure credentials via command line prompts.
+
+    Returns:
+        True if configuration successful
+    """
+    print("\n" + "=" * 60)
+    print("HPDE Analytics - Credential Configuration")
+    print("=" * 60)
+
+    if not manager.keyring_available():
+        print("\nWarning: System keyring is not available.")
+        print("Credentials will need to be set via environment variables.")
+        print("\nTo use environment variables, add to your .env file:")
+        print("  MSR_CONSUMER_KEY=your_key_here")
+        print("  MSR_CONSUMER_SECRET=your_secret_here")
+        return False
+
+    print("\nThis will store your MotorsportsReg OAuth credentials securely")
+    print("in your system's credential manager (Keychain/Credential Locker).")
+
+    # Check for existing credentials
+    if manager.has_stored_credentials():
+        print("\nExisting credentials found in keyring.")
+        response = input("Do you want to replace them? (y/N): ").strip().lower()
+        if response != "y":
+            print("Configuration cancelled.")
+            return False
+
+    print("\nEnter your MotorsportsReg OAuth credentials:")
+    print("(These are provided by MotorsportsReg for API access)")
+    print()
+
+    consumer_key = input("Consumer Key: ").strip()
+    if not consumer_key:
+        print("Error: Consumer key cannot be empty.")
+        return False
+
+    # Hidden input for the secret
+    consumer_secret = getpass.getpass("Consumer Secret: ").strip()
+    if not consumer_secret:
+        print("Error: Consumer secret cannot be empty.")
+        return False
+
+    if manager.store_credentials(consumer_key, consumer_secret):
+        print("\n[OK] Credentials stored securely in system keyring.")
+        print("     You can now run the application without environment variables.")
+        return True
+
+    print("\n[ERROR] Failed to store credentials.")
+    return False
+
+
+def show_credential_status(status: CredentialStatus) -> None:
+    """Display current credential configuration status."""
+    print("\n" + "=" * 60)
+    print("Credential Status")
+    print("=" * 60)
+
+    print(f"\nSystem keyring available: {'Yes' if status.keyring_available else 'No'}")
+    print(f"Credentials in keyring: {'Yes' if status.in_keyring else 'No'}")
+    print(f"Credentials in environment: {'Yes' if status.in_environment else 'No'}")
+
+    if status.active_source == "keyring":
+        print("\n[Active] Using credentials from system keyring")
+    elif status.active_source == "environment":
+        print("\n[Active] Using credentials from environment variables")
+    else:
+        print("\n[Warning] No credentials configured")
+        print("          Run with --configure to set up credentials")
+
+    print()
+
+
 def handle_credential_commands(args) -> bool:
     """Handle credential management commands. Returns True if handled."""
     credential_manager = CredentialManager()
 
     if args.configure:
-        success = credential_manager.configure_interactive()
+        success = configure_credentials_interactive(credential_manager)
         sys.exit(0 if success else 1)
 
     if args.credential_status:
-        credential_manager.show_status()
+        show_credential_status(credential_manager.status())
         sys.exit(0)
 
     return False
@@ -472,6 +587,7 @@ def main():
     parser = create_parser()
     args = parser.parse_args()
 
+    configure_logging(verbose=args.verbose)
     load_environment(verbose=args.verbose)
     handle_credential_commands(args)
 

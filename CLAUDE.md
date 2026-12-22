@@ -64,6 +64,26 @@ adding a flag, a handler, and a branch.
 `main()` constructs the OAuth handler *before* dispatching, so every command currently
 requires MSR credentials even when it never touches the network (see `CODE_REVIEW.md` #3).
 
+### Output: library modules log, only `main.py` prints
+
+Everything outside `main.py` is library code that the desktop GUI (hpde-analytics-gui) imports.
+It must never `print()`, call `sys.exit`, or prompt with `input()`:
+
+- Human-readable messages go to `logging.getLogger(__name__)`. The package installs a
+  `NullHandler`, so the library is silent unless the application attaches a handler.
+- `main.configure_logging()` attaches a plain `%(message)s` handler on stdout, so the CLI
+  shows exactly the text the modules used to print. Errors and warnings use
+  `logger.error`/`logger.warning` with the same text, so they print the same way.
+- Existing `verbose` parameters still gate progress messages; errors are logged regardless.
+- Long operations also take an optional `progress` callback (`progress.py`) that receives
+  `Progress(stage, message, fraction, data)` events. This is the structured channel a GUI
+  uses for progress bars; stage names are part of the public contract.
+- Interactive prompts and status printouts (`--configure`, `--credential-status`) live in
+  `main.py`; the library side exposes data instead (`CredentialManager.status()`).
+
+Tests that check messages use `caplog`; `conftest.py` resets the package logger after each
+test because `configure_logging` turns off propagation.
+
 ### MSR API conventions, implemented in `api/client.py`
 
 Two behaviors are applied centrally in `MSRClient._request` and must not be duplicated in

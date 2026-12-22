@@ -5,8 +5,9 @@ Securely stores and retrieves OAuth credentials using the system keyring.
 Falls back to environment variables/.env file if keyring is unavailable.
 """
 
-import getpass
+import logging
 import os
+from dataclasses import dataclass
 from typing import Optional, Tuple
 
 # Application identifier for keyring storage
@@ -24,6 +25,26 @@ try:
 except ImportError:
     KEYRING_AVAILABLE = False
 
+logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class CredentialStatus:
+    """Where consumer credentials can come from, and which source is in use."""
+
+    keyring_available: bool
+    in_keyring: bool
+    in_environment: bool
+
+    @property
+    def active_source(self) -> Optional[str]:
+        """``"keyring"``, ``"environment"``, or None when no credentials are configured."""
+        if self.in_keyring:
+            return "keyring"
+        if self.in_environment:
+            return "environment"
+        return None
+
 
 class CredentialManager:
     """
@@ -32,7 +53,7 @@ class CredentialManager:
     Priority order for credential retrieval:
     1. System keyring (if available and credentials stored)
     2. Environment variables
-    3. Interactive prompt (for --configure)
+    3. Error; the CLI's --configure and the GUI's setup store them in the keyring
     """
 
     def __init__(self, app_name: str = APP_NAME):
@@ -127,7 +148,9 @@ class CredentialManager:
             True if stored successfully, False otherwise
         """
         if not self.keyring_available():
-            print("Warning: System keyring not available. Cannot store credentials securely.")
+            logger.warning(
+                "Warning: System keyring not available. Cannot store credentials securely."
+            )
             return False
 
         try:
@@ -135,7 +158,7 @@ class CredentialManager:
             keyring.set_password(self.app_name, KEY_CONSUMER_SECRET, consumer_secret)
             return True
         except Exception as e:
-            print(f"Warning: Failed to store credentials in keyring: {e}")
+            logger.warning(f"Warning: Failed to store credentials in keyring: {e}")
             return False
 
     def delete_credentials(self) -> bool:
@@ -165,90 +188,15 @@ class CredentialManager:
         consumer_key, consumer_secret = self.get_credentials_from_keyring()
         return bool(consumer_key and consumer_secret)
 
-    def configure_interactive(self) -> bool:
-        """
-        Interactively configure credentials via command line prompts.
-
-        Returns:
-            True if configuration successful
-        """
-        print("\n" + "=" * 60)
-        print("HPDE Analytics - Credential Configuration")
-        print("=" * 60)
-
-        if not self.keyring_available():
-            print("\nWarning: System keyring is not available.")
-            print("Credentials will need to be set via environment variables.")
-            print("\nTo use environment variables, add to your .env file:")
-            print("  MSR_CONSUMER_KEY=your_key_here")
-            print("  MSR_CONSUMER_SECRET=your_secret_here")
-            return False
-
-        print("\nThis will store your MotorsportsReg OAuth credentials securely")
-        print("in your system's credential manager (Keychain/Credential Locker).")
-
-        # Check for existing credentials
-        if self.has_stored_credentials():
-            print("\nExisting credentials found in keyring.")
-            response = input("Do you want to replace them? (y/N): ").strip().lower()
-            if response != "y":
-                print("Configuration cancelled.")
-                return False
-
-        print("\nEnter your MotorsportsReg OAuth credentials:")
-        print("(These are provided by MotorsportsReg for API access)")
-        print()
-
-        # Get consumer key
-        consumer_key = input("Consumer Key: ").strip()
-        if not consumer_key:
-            print("Error: Consumer key cannot be empty.")
-            return False
-
-        # Get consumer secret (hidden input)
-        consumer_secret = getpass.getpass("Consumer Secret: ").strip()
-        if not consumer_secret:
-            print("Error: Consumer secret cannot be empty.")
-            return False
-
-        # Store credentials
-        if self.store_credentials(consumer_key, consumer_secret):
-            print("\n[OK] Credentials stored securely in system keyring.")
-            print("     You can now run the application without environment variables.")
-            return True
-        else:
-            print("\n[ERROR] Failed to store credentials.")
-            return False
-
-    def show_status(self) -> None:
-        """Display current credential configuration status."""
-        print("\n" + "=" * 60)
-        print("Credential Status")
-        print("=" * 60)
-
-        # Check keyring availability
-        print(f"\nSystem keyring available: {'Yes' if self.keyring_available() else 'No'}")
-
-        # Check keyring credentials
+    def status(self) -> CredentialStatus:
+        """Report which credential sources are available and configured."""
         keyring_key, keyring_secret = self.get_credentials_from_keyring()
-        has_keyring = bool(keyring_key and keyring_secret)
-        print(f"Credentials in keyring: {'Yes' if has_keyring else 'No'}")
-
-        # Check environment variables
         env_key, env_secret = self.get_credentials_from_env()
-        has_env = bool(env_key and env_secret)
-        print(f"Credentials in environment: {'Yes' if has_env else 'No'}")
-
-        # Show which source will be used
-        if has_keyring:
-            print("\n[Active] Using credentials from system keyring")
-        elif has_env:
-            print("\n[Active] Using credentials from environment variables")
-        else:
-            print("\n[Warning] No credentials configured")
-            print("          Run with --configure to set up credentials")
-
-        print()
+        return CredentialStatus(
+            keyring_available=self.keyring_available(),
+            in_keyring=bool(keyring_key and keyring_secret),
+            in_environment=bool(env_key and env_secret),
+        )
 
 
 def get_credential_manager() -> CredentialManager:

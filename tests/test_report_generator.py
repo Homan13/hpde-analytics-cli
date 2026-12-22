@@ -4,6 +4,7 @@ Tests for the report generator module.
 
 import csv
 import json
+import logging
 import os
 import tempfile
 from unittest.mock import patch
@@ -404,12 +405,12 @@ class TestGenerateReport:
 
         assert os.path.exists(report_path)
 
-    def test_generate_report_verbose(self, temp_export_dir, capsys):
+    def test_generate_report_verbose(self, temp_export_dir, caplog):
         """Test report generation with verbose output."""
+        caplog.set_level(logging.INFO, logger="hpde_analytics_cli")
         output_path = os.path.join(temp_export_dir, "output.xlsx")
 
         generate_report(temp_export_dir, output_path, verbose=True)
 
-        captured = capsys.readouterr()
-        assert "Generating" in captured.out
-        assert "Report generated" in captured.out
+        assert "Generating" in caplog.text
+        assert "Report generated" in caplog.text
