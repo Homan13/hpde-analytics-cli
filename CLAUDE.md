@@ -139,10 +139,17 @@ both endpoints is unconfirmed.
 
 ### Report generation pipeline
 
-`generate_tt_report` runs a fixed sequence: skip worker-only entries → group remaining
-entries by driver key, accumulating per-day participation into sets → filter to drivers
-with `is_tt` → enrich from the attendee and tire lookups → sort by last name → write one
-styled worksheet.
+Building and writing are separate. `ReportGenerator.build_tt_report` runs a fixed
+sequence: skip worker-only entries → group remaining entries by driver key, accumulating
+per-day participation into sets → filter to drivers with `is_tt` → enrich from the attendee
+and tire lookups → sort by last name → turn each driver into a display-ready row. It returns
+a `ReportTable` (`utils/report_table.py`: title, columns, rows, categorical columns) and
+writes nothing. `utils/excel_writer.write_excel` turns a `ReportTable` into one styled
+worksheet. `generate_tt_report` does both, and is what the CLI calls.
+
+Keep that boundary: report logic and program vocabulary go in the builder, presentation goes
+in a writer. A new output (another format, a dashboarding service, the GUI) is a new writer
+that takes a `ReportTable`; it should not need to know anything about drivers or run groups.
 
 A driver appears in multiple entrylist rows (one per day, per run group). The grouping step
 is what collapses those into a single row with a `days_tt` set.
@@ -192,7 +199,7 @@ clean venv, from an unrelated working directory.
 
 ### Optional imports
 
-`openpyxl` (report generation) and `gspread` (Sheets) are imported in `try`/`except
+`openpyxl` (in `utils/excel_writer.py`) and `gspread` (Sheets) are imported in `try`/`except
 ImportError` blocks guarded by `OPENPYXL_AVAILABLE` / `GSPREAD_AVAILABLE` flags, even
 though both are hard dependencies in `pyproject.toml`. The tests exercise the unavailable
 branch, so keep the pattern when touching those modules.
