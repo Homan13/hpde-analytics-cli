@@ -357,7 +357,7 @@ consumer and both changelogs contain documentation and CI changes only.
 
 ### 24. Mixed line endings across the repository
 
-- [ ] Open — low priority, deliberately deferred
+- [x] **Fixed 2026-12-22**: `* text=auto eol=lf` added to `.gitattributes` and the repo renormalized in its own commit
 
 Twenty-five tracked files use CRLF while the rest use LF, with no `.gitattributes` to
 normalize them: all five workflow YAMLs, `.pre-commit-config.yaml`, `.github/dependabot.yml`,

@@ -9,5 +9,5 @@
 # See CODE_REVIEW.md #11 for the full diagnosis.
 pyproject.toml text eol=lf
 
-# Other tracked files still carry mixed endings; see CODE_REVIEW.md #24 for the
-# repo-wide renormalization, deliberately kept out of this rule to avoid a mass diff.
+# Every other text file is normalized to LF too (CODE_REVIEW.md #24).
+* text=auto eol=lf
