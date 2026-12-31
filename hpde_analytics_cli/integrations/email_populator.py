@@ -102,12 +102,8 @@ class EmailPopulator:
 
     def _read_csv(self, filepath: str) -> List[Dict]:
         """Read a CSV file into a list of dictionaries."""
-        rows = []
         with open(filepath, "r", encoding="utf-8") as f:
-            reader = csv.DictReader(f)
-            for row in reader:
-                rows.append(row)
-        return rows
+            return list(csv.DictReader(f))
 
     def load_msr_data_from_export(self, export_dir: str) -> Tuple[List[Dict], List[Dict]]:
         """
