@@ -68,12 +68,8 @@ class ReportGenerator:
 
     def _read_csv(self, filepath: str) -> List[Dict]:
         """Read a CSV file into a list of dictionaries."""
-        rows = []
         with open(filepath, "r", encoding="utf-8") as f:
-            reader = csv.DictReader(f)
-            for row in reader:
-                rows.append(row)
-        return rows
+            return list(csv.DictReader(f))
 
     def _read_json(self, filepath: str) -> Any:
         """Read a JSON file."""
